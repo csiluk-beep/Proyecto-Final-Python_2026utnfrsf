@@ -1,7 +1,7 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
-from api_client import obtener_datos_clima
+from src.backend.api_client import obtener_datos_clima
 
 def render_tab_industrial():
     st.header("Planta Industrial - Energía Renovable")
