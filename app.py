@@ -20,7 +20,7 @@ st.title(titulo)
 tab1, tab2 = st.tabs(['Planta Industrial', 'Maqueta'])
 
 with tab1:
-    render_tab_industrial()
+    render_tab_industrial(lat=-31.6333, lon=-60.7000, nombre_planta="Planta Santa Fe")
 
 with tab2:
     st.info("Esta sección está en desarrollo. Próximamente se mostrarán datos de la maqueta experimental de la UTN.")
