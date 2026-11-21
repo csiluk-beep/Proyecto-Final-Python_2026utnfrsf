@@ -1,0 +1,3 @@
+cd "C:\Users\csilu\OneDrive\Documents\MATLAB y Python\Phyton\Proyecto"
+.\appGD\Scripts\Activate
+streamlit run app.py

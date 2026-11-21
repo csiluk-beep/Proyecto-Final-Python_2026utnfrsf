@@ -1,13 +1,15 @@
 import streamlit as st
 from tab_industrial import render_tab_industrial
+from tab_simulation import render_tab_simulation
 
-titulo = "App Gemelo Digital - Energía Renovable"
+titulo = "Monitoreo y Simulación de Generación Fotovoltaica"
 
 st.set_page_config(page_title=titulo,
-                   page_icon="⚡", 
-                   layout="wide", 
+                   page_icon="⚡",
+                   layout="wide",
                    initial_sidebar_state="expanded",
                    menu_items=None)
+
 
 ubis = {
     "Planta Santa Fe": (-31.6167594, -60.6754396),
@@ -22,10 +24,10 @@ with st.sidebar:
 
 st.title(titulo)
 
-tab1, tab2 = st.tabs(['Planta Industrial', 'Simulación'])
+tab1, tab2 = st.tabs(['Pronóstico con IA', 'Simulación de Fallas'])
 
 with tab1:
-    render_tab_industrial(lat, lon, planta)
+    render_tab_industrial(lat=lat, lon=lon, nombre_planta=planta)
 
 with tab2:
-    st.info("Esta sección está en desarrollo. Próximamente: simulación de pérdidas y fallas del Gemelo Digital.")
+    render_tab_simulation(lat, lon, planta)

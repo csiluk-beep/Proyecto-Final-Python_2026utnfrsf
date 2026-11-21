@@ -3,7 +3,8 @@ import joblib
 import numpy as np
 import streamlit as st
 
-ruta_modelo = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modelo_generacion.pkl")
+ruta_modelo = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "modelo_generacion.pkl")
 carac = ["Irradiancia_Solar", "Temperatura", "Velocidad_Viento"]
 pot_nom_MW = 10.0
 
