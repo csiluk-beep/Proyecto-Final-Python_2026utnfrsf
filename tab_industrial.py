@@ -1,25 +1,28 @@
 import pandas as pd
 import streamlit as st
 import plotly.graph_objects as go
-from src.backend.api_client import obtener_datos_clima, obtener_pronostico
-from src.backend.predictor import predecir_potencia
+from api_client import obtener_datos_clima, obtener_pronostico
+from predictor import predecir_potencia
+
 
 @st.cache_data(ttl=300)
 def clima(lat, lon):
     return obtener_datos_clima(lat, lon)
 
+
 @st.cache_data(ttl=300)
 def pronostico(lat, lon):
     return obtener_pronostico(lat, lon)
 
+
 def render_tab_industrial(lat, lon, nombre_planta):
+
     st.header(f"{nombre_planta} - Energía Renovable")
-    
     # Obtener datos climáticos en tiempo real desde la API
     datos_clima = clima(lat, lon)
-    
+
     if datos_clima is not None and not datos_clima.empty:
-        # Se extraen valores instantáneos
+        # se extraen valores instantaneos
         fecha_hora = datos_clima.loc[0, 'Fecha_Hora']
         irradiancia = datos_clima.loc[0, 'Irradiancia_Solar']
         temperatura = datos_clima.loc[0, 'Temperatura']
@@ -27,25 +30,25 @@ def render_tab_industrial(lat, lon, nombre_planta):
         potencia_ahora, usa_ia = predecir_potencia(datos_clima)
 
         st.caption(f"Última actualización: {fecha_hora}")
-        
+
         # Métricas en columnas
         st.subheader("Métricas Climáticas en Tiempo Real")
         col1, col2, col3, col4 = st.columns(4)
         col1.metric("Irradiancia Solar", f"{irradiancia:.2f} W/m²")
         col2.metric("Temperatura", f"{temperatura:.2f} °C")
-        col3.metric("Velocidad del Viento", f"{viento:.2f} m/s")    
+        col3.metric("Velocidad del Viento", f"{viento:.2f} m/s")
         col4.metric("Potencia estimada", f"{potencia_ahora[0]:.2f} MW")
 
         if not usa_ia:
             st.warning("Modelo de IA no disponible: se usa una estimación simplificada.")
         st.divider()
 
-        # Tabla cruda
+        # tabla cruda
         with st.expander("Ver tabla de datos cruda"):
-            st.dataframe(datos_clima, use_container_width=True)
+            st.dataframe(datos_clima, width="stretch")
 
-        # Gráfica temporal 24hs
-        st.subheader("Gráfica de Generación Estimada - Historial y Pronóstico")
+        # gráfica temporal 24hs
+        st.subheader("Gráfica de Generación Estimada - Historial")
 
         df, origen = pronostico(lat, lon)
         if origen == "sintetico":
@@ -61,15 +64,21 @@ def render_tab_industrial(lat, lon, nombre_planta):
         hover = "%{x|%d/%m %H:%M}<br>%{y:.2f} MW<extra></extra>"
 
         fig = go.Figure()
-        fig.add_trace(go.Scatter(x=df_hist['Fecha_Hora'], y=df_hist['Potencia_MW'],
-                                 mode='lines+markers', name='Historial 12hs',
+        fig.add_trace(go.Scatter(x=df_hist['Fecha_Hora'],
+                                 y=df_hist['Potencia_MW'],
+                                 mode='lines+markers',
+                                 name='Historial 12hs',
                                  hovertemplate=hover))
-        fig.add_trace(go.Scatter(x=df_pred['Fecha_Hora'], y=df_pred['Potencia_MW'],
-                                 mode='lines+markers', name='Predicción 24hs',
-                                 line=dict(dash="dash"), hovertemplate=hover))
-    
-        fig.add_vline(x=ahora, line_width=2, line_dash="dot", line_color="red")
-        
+        fig.add_trace(go.Scatter(x=df_pred['Fecha_Hora'],
+                                 y=df_pred['Potencia_MW'],
+                                 mode='lines+markers',
+                                 name='Predicción 24hs',
+                                 line=dict(dash="dash"),
+                                 hovertemplate=hover))
+
+        fig.add_vline(x=ahora, line_width=2,
+                      line_dash="dot", line_color="red")
+
         fig.add_annotation(
             x=ahora,
             y=1,
@@ -86,6 +95,6 @@ def render_tab_industrial(lat, lon, nombre_planta):
             xaxis_title="Tiempo",
             yaxis_title="Potencia Generada (MW)",
             template="plotly_white")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
     else:
         st.error("No se pudieron obtener los datos de la API.")
