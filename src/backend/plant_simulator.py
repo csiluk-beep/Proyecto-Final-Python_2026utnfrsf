@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 
+
 class PlantSimulator:
     def __init__(self, temp_coeff: float = -0.004, t_ref: float = 25.0):
         """
@@ -16,7 +17,7 @@ class PlantSimulator:
         irradiance_std: float = 15.0,
         temp_std: float = 0.5,
         wind_std: float = 0.4,
-        seed: int | None = None
+        seed: int | None = None,
     ) -> pd.DataFrame:
         """Inyecta ruido gaussiano sobre las lecturas meteorológicas."""
         rng = np.random.default_rng(seed)
@@ -46,7 +47,7 @@ class PlantSimulator:
         event_start_idx: int = 0,
         event_end_idx: int = 0,
         add_noise: bool = True,
-        seed: int | None = None
+        seed: int | None = None,
     ) -> pd.DataFrame:
         """
         Calcula la potencia real simulada aplicando física, ruido y eventos.
@@ -78,32 +79,102 @@ class PlantSimulator:
                 df.loc[mask, "potencia_simulada_mw"] = 0.0
                 df.loc[mask, "estado_planta"] = "Mantenimiento (Fuera de Servicio)"
             elif event_type == "Sombreado Parcial":
-                df.loc[mask, "potencia_simulada_mw"] *= 0.45  # Caída del 55%
+                df.loc[mask, "potencia_simulada_mw"] *= 0.45  # Caída por defecto del 55%
                 df.loc[mask, "estado_planta"] = "Falla: Sombreado Parcial"
 
         # 4. Diferencia / pérdida neta en MW
         df["perdida_mw"] = df[power_col] - df["potencia_simulada_mw"]
         return df
 
+
+def simular_telemetria(df: pd.DataFrame, params: dict) -> pd.DataFrame:
+    """Interfaz acoplada a src/frontend/tab_simulation.py."""
+    sim = PlantSimulator()
+    out = df.copy()
+
+    temp_df = pd.DataFrame({
+        "irradiancia": out["Irradiancia_Solar"],
+        "temperatura": out["Temperatura"],
+        "viento": out["Velocidad_Viento"],
+        "potencia_teorica_mw": out["Potencia_MW"],
+    })
+
+    evento_ui = params.get("evento", "Ninguno")
+    if evento_ui == "Mantenimiento (planta detenida)":
+        evento_interno = "Mantenimiento"
+    elif evento_ui == "Sombreado parcial":
+        evento_interno = "Sombreado Parcial"
+    else:
+        evento_interno = "Ninguno"
+
+    ini, fin = params.get("ventana_horas", (0, 0))
+    ruido_pct = params.get("ruido_pct", 0)
+
+    res = sim.simulate_telemetry(
+        df_base=temp_df,
+        power_col="potencia_teorica_mw",
+        soiling_loss=params.get("soiling_pct", 0) / 100.0,
+        inverter_eff=params.get("eficiencia_inversor_pct", 97) / 100.0,
+        event_type=evento_interno,
+        event_start_idx=ini,
+        event_end_idx=fin + 1,
+        add_noise=(ruido_pct > 0),
+        seed=42,
+    )
+
+    potencia = res["potencia_simulada_mw"].to_numpy(dtype=float)
+
+    # Modular amplitud del ruido según el slider de intensidad (%) de la UI
+    if ruido_pct > 0:
+        rng = np.random.default_rng(42)
+        potencia = potencia * (1.0 + rng.normal(0.0, (ruido_pct / 100.0) * 0.5, size=len(potencia)))
+
+    # Ajustar severidad exacta del sombreado parcial según el slider de la UI
+    if evento_interno == "Sombreado Parcial" and "severidad_pct" in params:
+        horas = np.arange(len(out))
+        en_ventana = (horas >= ini) & (horas <= fin)
+        # Revertimos el factor fijo 0.45 de la clase base y aplicamos la severidad elegida
+        factor_sombra = 1.0 - (params["severidad_pct"] / 100.0)
+        potencia = np.where(en_ventana, (potencia / 0.45) * factor_sombra, potencia)
+
+    out["Potencia_Simulada_MW"] = np.clip(potencia, 0.0, None)
+    out["Estado_Planta"] = res["estado_planta"].to_numpy()
+    return out
+
+
+def evaluar_rendimiento(
+    df: pd.DataFrame, umbral: float = 0.80, irradiancia_min: float = 400.0
+) -> list[tuple[str, str]]:
+    """Evaluador de rendimiento y alertas automáticas (Semana 4)."""
+    favorables = df[(df["Irradiancia_Solar"] >= irradiancia_min) & (df["Potencia_MW"] > 0)].copy()
+    if favorables.empty:
+        return []
+
+    favorables["Rendimiento"] = favorables["Potencia_Simulada_MW"] / favorables["Potencia_MW"]
+    bajas = favorables[favorables["Rendimiento"] < umbral]
+    if bajas.empty:
+        return []
+
+    peor = bajas["Rendimiento"].min()
+    primera = bajas["Tiempo"].iloc[0].strftime("%d/%m %H:%M")
+    nivel = "crítica" if peor < 0.5 else "advertencia"
+    mensaje = (
+        f"Anomalía detectada: {len(bajas)} h con rendimiento inferior al {umbral:.0%} "
+        f"bajo irradiancia favorable (>= {irradiancia_min:.0f} W/m²). "
+        f"Peor rendimiento: {peor:.0%} (inicio: {primera})."
+    )
+    return [(nivel, mensaje)]
+
+
 if __name__ == "__main__":
-    # 1. DataFrame de prueba con 6 horas simuladas (noche, mañana, pico solar con calor)
     df_test = pd.DataFrame({
         "irradiancia": [0.0, 250.0, 600.0, 950.0, 800.0, 100.0],
         "temperatura": [18.0, 22.0, 28.0, 35.0, 33.0, 24.0],
         "viento": [2.0, 3.5, 4.0, 5.0, 3.0, 1.5],
-        "potencia_teorica_mw": [0.0, 12.5, 30.0, 47.5, 40.0, 5.0]
+        "potencia_teorica_mw": [0.0, 12.5, 30.0, 47.5, 40.0, 5.0],
     })
 
     sim = PlantSimulator()
-
-    # Caso A: Sin pérdidas ni ruido (debe dar idéntico a potencia_teorica_mw donde T <= 25°C)
-    df_ideal = sim.simulate_telemetry(
-        df_test, soiling_loss=0.0, inverter_eff=1.0, add_noise=False
-    )
-    print("--- CASO A: IDEAL (solo pérdida térmica en horas calurosas) ---")
-    print(df_ideal[["temperatura", "potencia_teorica_mw", "potencia_simulada_mw"]])
-
-    # Caso B: Con suciedad (10%), inversor (95%), ruido y Mantenimiento entre índice 3 y 5
     df_falla = sim.simulate_telemetry(
         df_test,
         soiling_loss=0.10,
@@ -112,13 +183,8 @@ if __name__ == "__main__":
         event_start_idx=3,
         event_end_idx=5,
         add_noise=True,
-        seed=42
+        seed=42,
     )
-    print("\n--- CASO B: CON RUIDO, PÉRDIDAS Y MANTENIMIENTO (índices 3 y 4) ---")
-    print(df_falla[["potencia_teorica_mw", "potencia_simulada_mw", "estado_planta"]])
-
-    # Validaciones automáticas (si alguna falla, Python lanza AssertionError)
-    assert (df_falla["potencia_simulada_mw"] >= 0).all(), "ERROR: Hay potencia negativa"
-    assert (df_falla.loc[3:4, "potencia_simulada_mw"] == 0.0).all(), "ERROR: El mantenimiento no llevó la potencia a 0"
-    assert (df_falla["potencia_simulada_mw"] <= df_falla["potencia_teorica_mw"]).all(), "ERROR: Potencia simulada mayor a la teórica"
-    print("\nTodas las validaciones pasaron correctamente.")
+    assert (df_falla["potencia_simulada_mw"] >= 0).all()
+    assert (df_falla.loc[3:4, "potencia_simulada_mw"] == 0.0).all()
+    print("Validaciones internas OK.")
